@@ -1,15 +1,15 @@
 [package]
 name = "multisig-spp"
 description = "A TON blockchain project"
-version = "0.1.0"
+version = "0.0.1"
 license = "MIT"
 
 [toolchain]
 acton = "1.2.1"
 
-[contracts.Empty]
-display-name = "Empty"
-src = "contracts/src/Empty.tolk"
+[contracts.MultiSig]
+display-name = "MultiSig"
+src = "contracts/src/multisig.tolk"
 depends = []
 
 [test]
