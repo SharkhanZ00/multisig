@@ -22,8 +22,8 @@ fun onExternalMessage(cs: slice) {
     match (msg) {
         RequestPropose  => handlePropose(msg, ownerKey),
         RequestVote     => handleVote(msg, ownerKey),
-        RequestExecute  => /*handleExecute(msg)*/{},      // исполнить может любой
-        RequestCleanup  => /*handleCleanup(msg)*/{},      // подчистить — тоже любой
+        RequestExecute  => handleExecute(msg),
+        RequestCleanup  => handleCleanup(msg),
     }
 }
 
@@ -52,24 +52,46 @@ get fun getThreshold(): uint8 {
 }
 
 fun handlePropose(req: RequestPropose, ownerKey: uint256) {
-    var st = lazy Storage.load();
+    assert (!isExpired(req.deadline))  throw ERR_PROPOSAL_EXPIRED;
 
+    var st = Storage.load();
     st.appendProposal(ownerKey, req.deadline, req.outgoingMsg);
     st.save();
 }
 
 fun handleVote(req: RequestVote, ownerKey: uint256) {
-    /*val st = lazy Storage.load();
-    val proposal = loadProposalOrThrow(st, req.proposalId);
+    var st = Storage.load();
+    var proposal = st.loadProposalOrThrow(req.proposalId);
 
-    assert (!st.isExpired(proposal))  throw ERR_PROPOSAL_EXPIRED;
-    // вот здесь и живут dictionaries: сначала «не голосовал ли»,
-    val r = proposal.voters.get(pubhash);
+    assert (!isExpired(proposal.deadline))  throw ERR_PROPOSAL_EXPIRED;
+
+    var r = proposal.voters.get(ownerKey);
     assert (!r.isFound) throw ERR_ALREADY_VOTED;
 
-    // потом помечаем, и только потом инкрементируем
-    proposal.voters.set(pubhash, {});
+    proposal.voters.set(ownerKey, ());
     proposal.votesCount += 1;
     st.proposals.set(req.proposalId, proposal);
-    st.save();*/
+    st.save();
+}
+
+fun isExpired(deadline: uint32): bool {
+    return deadline <= blockchain.now();
+}
+
+fun handleExecute(req: RequestExecute) {
+    var st = lazy Storage.load();
+    var proposal = st.loadProposalOrThrow(req.proposalId);
+    assert (proposal.deadline > blockchain.now())  throw ERR_PROPOSAL_EXPIRED;
+    assert (proposal.votesCount >= st.threshold)  throw ERR_NOT_ENOUGH_VOTES;
+    sendRawMessage(proposal.outgoingMsg, SEND_MODE_REGULAR);
+    st.proposals.delete(req.proposalId);
+    st.save();
+}
+
+fun handleCleanup(req: RequestCleanup) {
+    var st = lazy Storage.load();
+    val proposal = st.loadProposalOrThrow(req.proposalId);
+    assert (isExpired(proposal.deadline))  throw ERR_PROPOSAL_ALIVE;
+    st.proposals.delete(req.proposalId);
+    st.save();
 }
