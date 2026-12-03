@@ -469,6 +469,9 @@ get fun `test cleanup (not expired and then expired)`() {
 
     val res2 = net.send(contract.address, msg1);
     expect(res2).toHaveSuccessfulTx({ to: contract.address });
+
+    val res3 = net.send(contract.address, msg1);
+    expect(res3).toHaveFailedTx({exitCode: ERR_NO_SUCH_PROPOSAL,});
 }
 
 get fun `test can not execute too late`() {
@@ -537,7 +540,7 @@ get fun `test can not execute too late`() {
         proposalId: proposalId,
     };
 
-    testing.setNow(blockchain.now() + 2);
+    testing.setNow(blockchain.now() + 1);
 
     val requestCell3 = request3.toCell();
     val signature3 = crypto.sign(alice.privateKey, requestCell3);
@@ -644,4 +647,91 @@ get fun `test alient can not propose`() {
 
     val res2 = net.send(contract.address, msg2);
     expect(res2).toHaveFailedTx({exitCode: ERR_NOT_AN_OWNER,});
+}
+
+get fun `test double execute prohibited`() {
+    val (contract, alice, bob, _charley, stranger) = setupTest();
+
+
+    val outgoing = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.01"),
+        dest:   stranger.address,
+    }).messageCell;
+
+    val request0 = RequestPropose {
+        deadline: blockchain.now() + 1,
+        outgoingMsg: outgoing,
+    };
+
+    val requestCell0 = request0.toCell();
+    val signature0 = crypto.sign(alice.privateKey, requestCell0);
+    val signedBody0 = beginCell()
+        .storeSlice(signature0)
+        .storeRef(requestCell0)
+        .endCell();
+
+    expect(isSignatureValid(requestCell0.hash(), signature0, alice.publicKey)).toBeTrue();
+
+    val msg0 = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   contract.address,
+        body:   signedBody0,
+    });
+
+    val res0 = net.send(contract.address, msg0);
+    expect(res0).toHaveSuccessfulTx({ to: contract.address });
+
+    val proposalId = 0;
+
+    val request1 = RequestVote {
+        proposalId: proposalId,
+    };
+    val requestCell1 = request1.toCell();
+    val signature1 = crypto.sign(bob.privateKey, requestCell1);
+    val signedBody1 = beginCell()
+        .storeSlice(signature1)
+        .storeRef(requestCell1)
+        .endCell();
+
+    val msg1 = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.15"),
+        dest:   contract.address,
+        body:   signedBody1,
+    });
+
+    val res1 = net.send(contract.address, msg1);
+    expect(res1).toHaveSuccessfulTx({ to: contract.address });
+
+    val signature2 = crypto.sign(bob.privateKey, requestCell1);
+    val signedBody2 = beginCell()
+        .storeSlice(signature2)
+        .storeRef(requestCell1)
+        .endCell();
+
+    val request3 = RequestExecute {
+        proposalId: proposalId,
+    };
+
+    val requestCell3 = request3.toCell();
+    val signature3 = crypto.sign(alice.privateKey, requestCell3);
+    val signedBody3 = beginCell()
+        .storeSlice(signature3)
+        .storeRef(requestCell3)
+        .endCell();
+
+    val msg3 = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   contract.address,
+        body:   signedBody3,
+    });
+
+    val res3 = net.send(contract.address, msg3);
+    expect(res3).toHaveSuccessfulTx({ to: contract.address });
+
+    val res4 = net.send(contract.address, msg3);
+    expect(res4).toHaveFailedTx({exitCode: ERR_NO_SUCH_PROPOSAL,});
 }
