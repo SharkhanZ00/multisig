@@ -2,6 +2,7 @@ import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/crypto"
+import "@acton/testing/fuzz"
 
 import "@wrappers/MultiSig.gen"
 import "@contracts/storage"
@@ -734,4 +735,42 @@ get fun `test double execute prohibited`() {
 
     val res4 = net.send(contract.address, msg3);
     expect(res4).toHaveFailedTx({exitCode: ERR_NO_SUCH_PROPOSAL,});
+}
+
+@test.fuzz(256)
+get fun `test fuzz propose accepts deadline strictly in the future`(shift: int) {
+    val (contract, alice, _bob, _charley, stranger) = setupTest();
+
+    val offset = fuzz.bound(shift, -1, 2_000_000_000);
+    val deadline = blockchain.now() + offset;
+
+    val outgoing = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.01"),
+        dest:   stranger.address,
+    }).messageCell;
+
+    val requestCell = RequestPropose {
+        deadline: deadline,
+        outgoingMsg: outgoing,
+    }.toCell();
+
+    val signature = crypto.sign(alice.privateKey, requestCell);
+    val signedBody = beginCell()
+        .storeSlice(signature)
+        .storeRef(requestCell)
+        .endCell();
+
+    val res = net.send(stranger.address, createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   contract.address,
+        body:   signedBody,
+    }));
+
+    if (offset > 0) {
+        expect(res).toHaveSuccessfulTx({ to: contract.address });
+    } else {
+        expect(res).toHaveFailedTx({ exitCode: ERR_PROPOSAL_EXPIRED });
+    }
 }
