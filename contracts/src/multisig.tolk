@@ -7,13 +7,14 @@ contract MultiSig {
     storage:          Storage
 }
 
-fun onInternalMessage(_in: InMessage) {
-    // check in top up
-}
+fun onInternalMessage(in: InMessage) {
 
-fun onExternalMessage(cs: slice) {
-    val signature  = cs.loadBits(512);
-    val signedData = cs;
+    if (in.body.isEmpty()) { //enable deploy
+        return;
+    }
+
+    val signature  = in.body.loadBits(512);
+    val signedData = in.body.loadRef().beginParse();
 
     val payloadHash = signedData.hash();
     val ownerKey    = findSigningOwner(signature, payloadHash);
@@ -65,7 +66,7 @@ fun handleVote(req: RequestVote, ownerKey: uint256) {
 
     assert (!isExpired(proposal.deadline))  throw ERR_PROPOSAL_EXPIRED;
 
-    var r = proposal.voters.get(ownerKey);
+    val r = proposal.voters.get(ownerKey);
     assert (!r.isFound) throw ERR_ALREADY_VOTED;
 
     proposal.voters.set(ownerKey, ());
